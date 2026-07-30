@@ -5262,9 +5262,17 @@ html.present.chrome-off .presentbar,html.present.chrome-off #pv-btn{
          noticeably smaller than the frame with margin all round. At
          clamp(300px,...) the 452x258 card filled 86% of the height and read as
          a tight box rather than a card floating in space. */
-      '.bcframe{position:relative;width:min(820px,94%);height:clamp(380px,42vh,460px);'+
+      '.bcframe{position:relative;width:min(900px,96%);height:clamp(470px,50vh,560px);'+
         'display:flex;flex-direction:column;align-items:center;justify-content:center;overflow:visible}'+
-      '.bcdrop{width:min(452px,74%);aspect-ratio:1.75/1}'+
+      /* ⚠️ HIERARCHY: THE CARD IS THE SUBJECT, THE QRs ARE SUPPORT.
+         Operator, 2026-07-30: "masyadong malaki yung QR, dapat ang focal focus
+         ay yung business card ko, complementary yung dalawang QR."
+         The fix is to GROW THE CARD, not shrink the QR — the vCard QR has a hard
+         functional floor of 83 modules x 3px = 249px or a phone camera cannot
+         read it, and an unscannable QR is worse than a large one. At 620 the card
+         is ~2.5x a QR's width, which reads as subject-and-support rather than
+         three peers competing. */
+      '.bcdrop{width:min(620px,88%);aspect-ratio:1.75/1}'+
       '.bcfloat,.bcspin,.bczoom,.bcard{width:100%;height:100%}'+
       '.bczoom{transition:transform .5s cubic-bezier(.22,1,.36,1)}'+
       '.bcard{position:relative;transform-style:preserve-3d;border-radius:12px;cursor:pointer}'+
@@ -5283,14 +5291,14 @@ html.present.chrome-off .presentbar,html.present.chrome-off #pv-btn{
       '.bcard img{width:100%;height:100%;object-fit:cover;display:block}'+
       '.bcard:focus-visible{outline:2px solid var(--amber);outline-offset:6px}'+
       /* The shadow is the only thing that says AIRBORNE: it never meets the card. */
-      '.bcshadow{display:block;width:min(300px,46%);height:16px;margin-top:6px;border-radius:50%;'+
+      '.bcshadow{display:block;width:min(400px,48%);height:18px;margin-top:6px;border-radius:50%;'+
         'background:radial-gradient(ellipse at center,rgba(10,25,47,.26),rgba(10,25,47,0) 72%);'+
         'filter:blur(3px)}'+
       '.bchint{font:600 10.5px/1 Inter;letter-spacing:.14em;text-transform:uppercase;'+
         'color:var(--muted);margin-top:14px;opacity:.75}'+
       /* THE TWO QRs, BELOW the frame — one pushed left, one pushed right. */
       '.bqrow{display:flex;justify-content:space-between;align-items:flex-start;'+
-        'width:min(820px,94%);gap:24px;margin-top:26px;flex-wrap:wrap}'+
+        'width:min(760px,92%);gap:24px;margin-top:18px;flex-wrap:wrap}'+
       '.bqp{display:flex;flex-direction:column;align-items:center;text-align:center;gap:5px;'+
         'flex:1 1 250px;max-width:300px}'+
       '.bqp .qrframe{background:#fff;border:1px solid var(--border);border-radius:8px;padding:8px;'+
@@ -5298,10 +5306,10 @@ html.present.chrome-off .presentbar,html.present.chrome-off #pv-btn{
       /* ⚠️ SIZED BY MODULE COUNT, NOT BY EYE. A camera needs ~3px per module.
          MEASURED: deck QR 39 modules, vCard 83. At 196px the vCard was 2.36px and
          would not scan while the deck QR beside it looked fine. 83 x 3 = 249. */
-      '.bqp .qrsvg{width:252px;height:252px;display:block}'+
-      '.bqp .qk{font:700 10.5px/1 Inter;letter-spacing:.1em;text-transform:uppercase;'+
+      '.bqp .qrsvg{width:250px;height:250px;display:block}'+
+      '.bqp .qk{font:700 9.5px/1 Inter;letter-spacing:.11em;text-transform:uppercase;'+
         'color:var(--amber-text);margin-top:4px}'+
-      '.bqp b{font:800 15px/1.25 Inter;color:var(--navy)}'+
+      '.bqp b{font:700 13.5px/1.3 Inter;color:var(--navy)}'+
       '.bqp .qu{font:500 11.5px/1.45 Inter;color:var(--muted);word-break:break-word}'+
       /* Entrance gated on .rv.in so it plays when the slide ARRIVES. */
       '.rv .bcdrop,.rv .bcshadow{opacity:0}'+
@@ -5316,8 +5324,8 @@ html.present.chrome-off .presentbar,html.present.chrome-off #pv-btn{
         '100%{transform:translate3d(0,0,0) rotate(0deg);opacity:1}}'+
       '@keyframes cardSpin{from{transform:rotateY(0deg)}to{transform:rotateY(360deg)}}'+
       '@keyframes shadowIn{from{opacity:0;transform:scaleX(.55)}to{opacity:1;transform:scaleX(1)}}'+
-      '@media(max-width:900px){.bqp .qrsvg{width:228px;height:228px}'+
-        '.bcframe{height:clamp(240px,30vh,300px)}.bqrow{justify-content:center}}'+
+      '@media(max-width:900px){.bqp .qrsvg{width:222px;height:222px}'+
+        '.bcframe{height:clamp(300px,36vh,380px)}.bqrow{justify-content:center}}'+
       /* A PDF cannot hover, click or animate: both faces, no motion. */
       '@media print{.rv .bcdrop,.rv .bcshadow{opacity:1}'+
         '.rv.in .bcdrop,.rv.in .bcfloat,.rv.in .bcspin,.rv.in .bcshadow{animation:none}'+
