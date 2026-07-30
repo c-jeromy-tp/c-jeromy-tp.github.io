@@ -5244,7 +5244,7 @@ html.present.chrome-off .presentbar,html.present.chrome-off #pv-btn{
           '<span class="bcshadow" aria-hidden="true"></span>'+
           '<span class="bchint">hover to zoom &middot; click to flip</span>'+
         '</div>'+
-        '<div class="bqrow">'+
+        '<div class="bqcol">'+
           (DATA._qr_svg?'<div class="bqp"><div class="qrframe">'+DATA._qr_svg+'</div>'+
             '<span class="qk">Scan to open the deck</span>'+
             '<b>View it on your phone</b>'+
@@ -5256,13 +5256,16 @@ html.present.chrome-off .presentbar,html.present.chrome-off #pv-btn{
         '</div>'+
       '</div>')+
     '<style>'+
-      '.bstage{display:flex;flex-direction:column;align-items:center;margin:20px 0 4px}'+
+      /* Card left, QRs stacked on the right (operator, 2026-07-30). Wraps to a
+         column on narrow screens so the card still leads. */
+      '.bstage{display:flex;flex-direction:row;align-items:center;justify-content:center;'+
+        'gap:clamp(20px,3vw,44px);flex-wrap:wrap;margin:20px 0 4px}'+
       /* THE INVISIBLE FRAME — draws nothing, reserves the room the drop needs. */
       /* Height set from the SKETCH's proportions, not by feel: the card is drawn
          noticeably smaller than the frame with margin all round. At
          clamp(300px,...) the 452x258 card filled 86% of the height and read as
          a tight box rather than a card floating in space. */
-      '.bcframe{position:relative;width:min(940px,96%);height:clamp(500px,52vh,600px);'+
+      '.bcframe{position:relative;flex:0 1 auto;width:min(660px,100%);height:clamp(420px,46vh,500px);'+
         'display:flex;flex-direction:column;align-items:center;justify-content:center;overflow:visible}'+
       /* ⚠️ HIERARCHY: THE CARD IS THE SUBJECT, THE QRs ARE SUPPORT.
          Operator, 2026-07-30: "masyadong malaki yung QR, dapat ang focal focus
@@ -5273,6 +5276,15 @@ html.present.chrome-off .presentbar,html.present.chrome-off #pv-btn{
          is ~2.5x a QR's width, which reads as subject-and-support rather than
          three peers competing. */
       '.bcdrop{width:min(680px,90%);aspect-ratio:1.75/1}'+
+      /* ⚠️ preserve-3d ON EVERY LINK OF THE CHAIN, NOT JUST THE CARD.
+         Reported 2026-07-30: "pag umikot, both front yung nakikita" — the back face
+         never appeared. Cause: transform-style defaults to FLAT, and a flat element
+         RENDERS ITS SUBTREE TO A PLANE before applying its own transform. .bcspin
+         was therefore spinning a flattened picture of the card, so at 180deg you saw
+         the front MIRRORED rather than the back. backface-visibility on the faces was
+         working perfectly; it simply never got a 3D context to work in. Every element
+         between the perspective (.bstage) and the faces has to preserve it. */
+      '.bcdrop,.bcfloat,.bcspin,.bczoom{transform-style:preserve-3d}'+
       '.bcfloat,.bcspin,.bczoom,.bcard{width:100%;height:100%}'+
       '.bczoom{transition:transform .5s cubic-bezier(.22,1,.36,1)}'+
       '.bcard{position:relative;transform-style:preserve-3d;border-radius:12px;cursor:pointer}'+
@@ -5297,10 +5309,9 @@ html.present.chrome-off .presentbar,html.present.chrome-off #pv-btn{
       '.bchint{font:600 10.5px/1 Inter;letter-spacing:.14em;text-transform:uppercase;'+
         'color:var(--muted);margin-top:14px;opacity:.75}'+
       /* THE TWO QRs, BELOW the frame — one pushed left, one pushed right. */
-      '.bqrow{display:flex;justify-content:space-between;align-items:flex-start;'+
-        'width:min(700px,90%);gap:24px;margin-top:14px;flex-wrap:wrap}'+
-      '.bqp{display:flex;flex-direction:column;align-items:center;text-align:center;gap:5px;'+
-        'flex:1 1 250px;max-width:300px}'+
+      '.bqcol{display:flex;flex-direction:column;align-items:center;gap:22px;flex:0 0 auto}'+
+      '.bqp{display:flex;flex-direction:column;align-items:center;text-align:center;gap:4px;'+
+        'flex:0 0 auto;max-width:220px}'+
       '.bqp .qrframe{background:#fff;border:1px solid var(--border);border-radius:8px;padding:8px;'+
         'line-height:0;box-shadow:0 4px 14px rgba(10,25,47,.08)}'+
       /* ⚠️ SIZED BY MODULE COUNT, NOT BY EYE. A camera needs ~3px per module.
@@ -5317,28 +5328,45 @@ html.present.chrome-off .presentbar,html.present.chrome-off #pv-btn{
       '.bqp .qu{font:500 11.5px/1.45 Inter;color:var(--muted);word-break:break-word}'+
       /* Entrance gated on .rv.in so it plays when the slide ARRIVES. */
       '.rv .bcdrop,.rv .bcshadow{opacity:0}'+
-      '.rv.in .bcdrop{animation:cardDrop 1.55s cubic-bezier(.19,.86,.28,1) both}'+
-      '.rv.in .bcfloat{animation:floaty 6.5s ease-in-out 3.15s infinite}'+
-      '.rv.in .bcspin{animation:cardSpin 1.5s cubic-bezier(.55,.06,.4,.96) 1.6s both}'+
+      '.rv.in .bcdrop{animation:cardDrop 1.5s cubic-bezier(.42,0,.55,1.02) both}'+
+      /* "tapos nag-float and stabilize" — picks up only once the spin has stopped. */
+      '.rv.in .bcfloat{animation:floaty 6.5s ease-in-out 2.95s infinite}'+
+      /* Starts at 0.25s — while the card is still falling, as a dropped coin does —
+         and runs 2.6s on a hard ease-out so it visibly SPENDS its spin. */
+      '.rv.in .bcspin{animation:cardSpin 2.6s cubic-bezier(.07,.6,.16,1) .25s both}'+
       '.rv.in .bcshadow{animation:shadowIn .9s ease-out 1s both}'+
+      /* ⚠️ IT SHOULD FALL LIKE A COIN, NOT GLIDE LIKE A UI PANEL.
+         Operator: "wala man lang kaphysic-physic effect — para sya coin na nalaglag,
+         na umikot, then tumigil, tapos nag-float and stabilize."
+         So the fall ACCELERATES (a linear/ease-out glide is what read as weightless)
+         and then decelerates hard into a mid-air stop — it must never land, so there
+         is no bounce, just energy running out. The spin below carries the rest. */
       '@keyframes cardDrop{'+
-        '0%{transform:translate3d(86px,-380px,0) rotate(24deg);opacity:0}'+
-        '14%{opacity:1}'+
-        '68%{transform:translate3d(15px,20px,0) rotate(-5.5deg);opacity:1}'+
-        '100%{transform:translate3d(0,0,0) rotate(0deg);opacity:1}}'+
+        '0%{transform:translate3d(120px,-440px,0);opacity:0}'+
+        '10%{opacity:1}'+
+        '55%{transform:translate3d(46px,-92px,0);opacity:1}'+
+        '78%{transform:translate3d(14px,16px,0);opacity:1}'+
+        '90%{transform:translate3d(2px,-6px,0);opacity:1}'+
+        '100%{transform:translate3d(0,0,0);opacity:1}}'+
       /* IT SPINS WHILE TILTED — operator: "ganun sya mag rorotate, nakatilt." A flat
          rotateY reads as a mechanical door swing; leaning the card into the turn and
          holding that lean through it gives the coin-spinning feel. It straightens on
          the last beat so the card still rests level, as drawn in the layout sketch. */
+      /* THREE TURNS, DECELERATING — a coin spends its spin, it does not stop dead.
+         The TILT damps with the speed (16deg while fast, ~0 at rest), which is what
+         actually sells the physics: a fast coin leans, a settling one flattens.
+         1080deg is a whole number of turns, so it comes to rest face-front. */
       '@keyframes cardSpin{'+
-        '0%{transform:rotateZ(0deg) rotateY(0deg)}'+
-        '14%{transform:rotateZ(-9deg) rotateY(52deg)}'+
-        '50%{transform:rotateZ(-11deg) rotateY(180deg)}'+
-        '86%{transform:rotateZ(-9deg) rotateY(308deg)}'+
-        '100%{transform:rotateZ(0deg) rotateY(360deg)}}'+
+        '0%{transform:rotateZ(-17deg) rotateY(0deg)}'+
+        '22%{transform:rotateZ(-15deg) rotateY(330deg)}'+
+        '46%{transform:rotateZ(-11deg) rotateY(650deg)}'+
+        '68%{transform:rotateZ(-7deg) rotateY(870deg)}'+
+        '84%{transform:rotateZ(-4deg) rotateY(990deg)}'+
+        '94%{transform:rotateZ(-1.5deg) rotateY(1050deg)}'+
+        '100%{transform:rotateZ(0deg) rotateY(1080deg)}}'+
       '@keyframes shadowIn{from{opacity:0;transform:scaleX(.55)}to{opacity:1;transform:scaleX(1)}}'+
       '@media(max-width:900px){.bqp .qrsvg{width:190px;height:190px}'+
-        '.bcframe{height:clamp(320px,38vh,400px)}.bqrow{justify-content:center}}'+
+        '.bcframe{height:clamp(300px,36vh,380px)}.bstage{flex-direction:column}.bqcol{flex-direction:row;flex-wrap:wrap;justify-content:center}}'+
       /* A PDF cannot hover, click or animate: both faces, no motion. */
       '@media print{.rv .bcdrop,.rv .bcshadow{opacity:1}'+
         '.rv.in .bcdrop,.rv.in .bcfloat,.rv.in .bcspin,.rv.in .bcshadow{animation:none}'+
