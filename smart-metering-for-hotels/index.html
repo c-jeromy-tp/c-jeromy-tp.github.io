@@ -2027,7 +2027,7 @@ html.present.chrome-off .presentbar,html.present.chrome-off #pv-btn{
   <span class="pb-count" id="pb-count">1 / 1</span>
   <span class="pb-label" id="pb-label">—</span>
   <span class="pb-sp"></span>
-  <span style="color:var(--muted);font-size:12px">← → navigate · <b>P</b> notes · <b>H</b> hide · <b>Esc</b> exit</span>
+  <span style="color:var(--muted);font-size:12px">← → navigate · <span id="pb-hint-notes"><b>P</b> notes · </span><b>H</b> hide · <b>Esc</b> exit</span>
 </div>
 <button class="btn primary" id="pv-btn" style="display:none">Presenter</button>
 
@@ -2312,21 +2312,48 @@ html.present.chrome-off .presentbar,html.present.chrome-off #pv-btn{
         GAP      = opt.gap     || 140,   // ms of quiet that ends a gesture
         TAIL_MAX = opt.tailMax || 500,
         MAX_STEP = opt.maxStep || 120;   // per-event clamp on the SCRUB
+    /* ---- LIVE SCROLL WEIGHT — TUNING AID, REMOVE ONCE THE VALUE IS LOCKED ----
+       NOTCH is the single number deciding how much PHYSICAL scrolling one state
+       costs, and it lands very differently per device. A mouse notch delivers
+       ~100px, so 560 costs ~5.6 separate wheel clicks per state; one touchpad
+       gesture delivers the same 560px continuously and never feels like work.
+       MEASURED 2026-08-03 against the LIVE deck, fresh load, hero:
+         mouse    (100px notches, 150ms apart) -> 33 clicks / 5.2s before the page moves
+         touchpad (12px deltas, continuous)    -> 3.2s in ONE gesture
+       Reported by the operator as "hindi sya maiscroll down agad". All four
+       states are real and visible (1-3 grow the video, 4 lands the whole hero
+       content), so the fix is the PRICE of a state, not the NUMBER of states.
+       Exposed rather than guessed at — the same call the Shift+T panel already
+       makes for the hero's look, and the documented trap here is guessing at a
+       feel three times in a row.
+       ⚠️ THERE IS A FLOOR. Around ~200 a single touchpad flick spends the whole
+       reveal, which is exactly the 07-30 defect this gate exists to prevent.
+       Re-test the touchpad profile before lowering, never just the mouse.
+       Read per event and never captured, so a slider takes effect immediately. */
+    function notchNow(){ var o = +window.__NOTCH; return (o > 0) ? o : NOTCH; }
     var acc = 0, tail = 0, lastEvt = 0;
-    return function(dy){
+    function step(dy){
       var now = Date.now(), fresh = (now - lastEvt) > GAP;
       lastEvt = now;
       if(fresh) tail = 0;                      // ⚠️ TAIL ONLY — never acc. See above.
       acc  += Math.min(Math.abs(dy), MAX_STEP);   // bound the SCRUB
       tail += Math.abs(dy);                       // raw delta: the exit stays fast
-      var advance = false;
-      if(acc >= NOTCH){ acc -= NOTCH; advance = true; }
+      var advance = false, N = notchNow();
+      if(acc >= N){ acc -= N; advance = true; }
       return {
         advance: advance,
         release: (fresh || tail > TAIL_MAX),
         clearTail: function(){ tail = 0; }
       };
-    };
+    }
+    /* TUNING AID — a replay has to clear the ACCUMULATOR too, not just the
+       picture. MEASURED 2026-08-03: leftover `acc` from the previous run made
+       the first state of a replay arrive early, and made one touchpad flick
+       look like it bought 2 states when it had only bought 1. The measurement
+       was wrong before the deck was. Harmless in normal reading (nothing calls
+       it); remove with the rest of the tuning aid once NOTCH is locked. */
+    step.reset = function(){ acc = 0; tail = 0; lastEvt = 0; };
+    return step;
   };
 
   /* ---- SCROLL RUNWAY -------------------------------------------------------
@@ -2770,6 +2797,18 @@ html.present.chrome-off .presentbar,html.present.chrome-off #pv-btn{
        mouse notch, so the cost is the same on both devices. */
     var heroAcc=window.__mkWheelAcc({notch:560,gap:140,tailMax:500,maxStep:120});
     window.__heroStep=function(dir){return step(dir,true,true);};   // clicker / keys
+    /* Tuning aid only. Resets the PICTURE and BOTH gates, not just scrollTop —
+       setting scrollTop alone leaves gateDown open, so the next wheel event
+       falls straight through and the hero never replays. */
+    window.__heroReset=function(){
+      st=0;lastChange=0;gateDown=false;gateUp=false;engaged=false;apply();
+      if(heroAcc&&heroAcc.reset)heroAcc.reset();   // the banked pixels go too
+      var _se=document.scrollingElement||document.documentElement;
+      var _b=document.documentElement.style.scrollBehavior;
+      document.documentElement.style.scrollBehavior='auto';
+      _se.scrollTop=0;
+      document.documentElement.style.scrollBehavior=_b;
+    };
     window.__heroWheel=function(dy){
       if(!dy)return false;
       var a=heroAcc(dy);
@@ -2826,7 +2865,15 @@ html.present.chrome-off .presentbar,html.present.chrome-off #pv-btn{
       });
       html+='<label style="display:block;margin:10px 0 2px">notches to full <b id="lbl-steps">'+STEPS+'</b></label>'+
             '<input type="range" id="rng-steps" min="2" max="12" value="'+STEPS+'" style="width:100%">'+
-            '<button id="sxh-dump" style="margin-top:12px;width:100%;padding:7px;border:0;border-radius:6px;'+
+            '<label style="display:block;margin:10px 0 2px">scroll weight per step '+
+              '<b id="lbl-notch">'+(+window.__NOTCH||560)+'</b>px</label>'+
+            '<input type="range" id="rng-notch" min="180" max="800" step="20" value="'+
+              (+window.__NOTCH||560)+'" style="width:100%">'+
+            '<div style="opacity:.65;font-size:11px;margin-top:3px">'+
+              '\u2248 <b id="lbl-clicks"></b> mouse clicks per step</div>'+
+            '<button id="sxh-again" style="margin-top:10px;width:100%;padding:6px;border:0;border-radius:6px;'+
+            'background:#1B2B44;color:#fff;font-weight:600;cursor:pointer">Replay hero from top</button>'+
+            '<button id="sxh-dump" style="margin-top:8px;width:100%;padding:7px;border:0;border-radius:6px;'+
             'background:#FFC107;color:#0A192F;font-weight:700;cursor:pointer">Copy these values</button>';
       panel.innerHTML=html;
       document.body.appendChild(panel);
@@ -2842,10 +2889,24 @@ html.present.chrome-off .presentbar,html.present.chrome-off #pv-btn{
         STEPS=+rs.value;panel.querySelector('#lbl-steps').textContent=rs.value;
         if(st>STEPS+1)st=STEPS+1;apply();
       });
+      /* One mouse notch on Windows Chrome delivers deltaY 100, so the click
+         count is the honest unit here — px means nothing to a hand on a wheel. */
+      var rn=panel.querySelector('#rng-notch'), lc=panel.querySelector('#lbl-clicks');
+      function paintClicks(){ lc.textContent=(rn.value/100).toFixed(1); }
+      rn.addEventListener('input',function(){
+        window.__NOTCH=+rn.value;
+        panel.querySelector('#lbl-notch').textContent=rn.value;
+        paintClicks();
+      });
+      paintClicks();
+      panel.querySelector('#sxh-again').addEventListener('click',function(){
+        if(window.__heroReset)window.__heroReset();
+        this.blur();          // else the next SPACE/ENTER re-clicks instead of scrolling
+      });
       panel.querySelector('#sxh-dump').addEventListener('click',function(){
         var out=vars.map(function(v){
           return '--'+v[0]+':'+(panel.querySelector('#rng-'+v[0]).value);
-        }).join('; ')+';   STEPS='+STEPS;
+        }).join('; ')+';   STEPS='+STEPS+';   NOTCH='+(+window.__NOTCH||560);
         try{navigator.clipboard.writeText(out);}catch(e){}
         this.textContent='Copied: '+out;
       });
@@ -4174,6 +4235,115 @@ html.present.chrome-off .presentbar,html.present.chrome-off #pv-btn{
          release as the hero and the wall. */
       var lvLast=0, LV_GAP=140, lvTail=0, LV_TAIL=500, lvEndAt=0, LV_SETTLE_MAX=2600;
       var dwellAt=0, dwellLever=-1, dwellPush=0;   // per-lever full-size hold; see LV.dwellMs
+
+      /* ---- LEVER TUNING PANEL (Shift+L) — TEMPORARY, SAME DEAL AS Shift+T ----
+         The levers are the deck's most expensive section to cross and the
+         operator asked to tune them by feel rather than by argument. Every
+         value below is READ LIVE at use time (LV.dwellMs and LV.dwellMaxMs in
+         the wheel gate, LV.wheelGain per event, LV.tilt per frame), so mutating
+         LV takes effect on the very next event — nothing here is captured.
+
+         WHY NOT scratch/_lever_lab.html: the lab is a separate vanilla
+         reimplementation ported from the source Jeromy supplied, and it PREDATES
+         the dwell entirely (no dwellMs / dwellMaxMs in it at all). It can tune
+         the ring's LOOK; it cannot tune the PACE, which is the expensive part.
+
+         ONLY FOUR KNOBS ARE EXPOSED, on purpose. LV carries ~25 numbers and most
+         are structural (spring constants, focal scale, bell falloff) where a
+         slider invites breaking something measured. These four are the ones the
+         code itself names as tunable:
+           dwellMs / dwellMaxMs — "the numbers to tune if the pace is wrong ...
+                                   deliberately in milliseconds so they can be
+                                   judged by watching, not by arithmetic"
+           wheelGain            — "the SCROLL BUDGET, not a feel knob"
+           tilt                 — the ring's character; the comment names 0.3-0.4
+                                  as the middle ground if the upside-down cards
+                                  become the bigger problem again (open item).
+         dwellEscape is deliberately NOT here: the push-escape was REMOVED as
+         wrong (it let a determined scroll skip a lever) and the field is dead.
+         ⚠️ NEVER IN THE PUBLIC BUILD — gated on PUBLIC_MODE like Shift+T, which
+         is the switch that already failed once by not covering a debug panel. */
+      var lvPanel=null;
+      function lvToggle(){
+        if(lvPanel){lvPanel.remove();lvPanel=null;return;}
+        lvPanel=document.createElement('div');
+        lvPanel.setAttribute('style','position:fixed;left:14px;bottom:70px;z-index:9999;background:#0A192F;'+
+          'color:#fff;font:12px/1.5 Inter,sans-serif;padding:14px 16px;border-radius:10px;'+
+          'box-shadow:0 18px 50px rgba(0,0,0,.5);width:262px');
+        var knobs=[['dwellMs','hold per lever',500,4000,50],
+                   ['dwellMaxMs','max hold while it lands',1000,8000,100],
+                   ['wheelGain','scroll budget',0.6,4,0.1],
+                   ['tilt','card lean',0,1,0.05]];
+        var html='<b style="font-size:12.5px">Lever tuning</b>'+
+          '<div style="opacity:.6;margin:2px 0 10px">Shift+L to close</div>';
+        knobs.forEach(function(k){
+          html+='<label style="display:block;margin:8px 0 2px">'+k[1]+
+                ' <b id="lvl-'+k[0]+'">'+LV[k[0]]+'</b></label>'+
+                '<input type="range" id="lvr-'+k[0]+'" min="'+k[2]+'" max="'+k[3]+
+                '" step="'+k[4]+'" value="'+LV[k[0]]+'" style="width:100%">';
+        });
+        html+='<div style="opacity:.65;font-size:11px;margin-top:8px;line-height:1.5">'+
+                '<div><b id="lv-hold"></b> just holding (8 levers)</div>'+
+                '<div><b id="lv-clicks"></b> mouse clicks to cross</div></div>'+
+              '<button id="lv-again" style="margin-top:10px;width:100%;padding:6px;border:0;border-radius:6px;'+
+              'background:#1B2B44;color:#fff;font-weight:600;cursor:pointer">Replay levers from start</button>'+
+              '<button id="lv-dump" style="margin-top:8px;width:100%;padding:7px;border:0;border-radius:6px;'+
+              'background:#FFC107;color:#0A192F;font-weight:700;cursor:pointer">Copy these values</button>';
+        lvPanel.innerHTML=html;
+        document.body.appendChild(lvPanel);
+        /* The two readouts are the whole point of the panel: a millisecond means
+           nothing to a hand on a wheel, and the section's cost is documented as
+           MAXS()/(120*wheelGain) notches. Show both in the units the reader
+           actually spends — seconds of frozen page, and physical clicks. */
+        function paint(){
+          var n=document.querySelectorAll('#lvmorph .lvcard').length||8;
+          lvPanel.querySelector('#lv-hold').textContent=(n*LV.dwellMs/1000).toFixed(1)+'s';
+          var cost=null;
+          try{ cost=Math.round(MAXS()/(120*LV.wheelGain)); }catch(e){}
+          lvPanel.querySelector('#lv-clicks').textContent=(cost==null?'—':'~'+cost);
+        }
+        knobs.forEach(function(k){
+          var r=lvPanel.querySelector('#lvr-'+k[0]);
+          r.addEventListener('input',function(){
+            LV[k[0]]=+r.value;
+            lvPanel.querySelector('#lvl-'+k[0]).textContent=r.value;
+            paint();
+          });
+        });
+        paint();
+        lvPanel.querySelector('#lv-again').addEventListener('click',function(){
+          lvReplay(); this.blur();      // else SPACE/ENTER re-clicks instead of scrolling
+        });
+        lvPanel.querySelector('#lv-dump').addEventListener('click',function(){
+          var out=knobs.map(function(k){return k[0]+':'+LV[k[0]];}).join(', ');
+          try{navigator.clipboard.writeText(out);}catch(e){}
+          this.textContent='Copied: '+out;
+        });
+      }
+      /* Put the reader back at the start of the morph, gates re-armed. Resetting
+         `scroll` alone is not enough — an open gateDown means the next event
+         falls straight through and the levers never replay. Seat is read from
+         the DOM (chapter.top === barH), never hardcoded: a fifth definition of
+         "seated" is how the 66px topbar error happened. */
+      function lvReplay(){
+        scroll=0; gateDown=false; gateUp=false; engaged=false;
+        var el=document.querySelector('#lvmorph'), sec=el&&el.closest('.chapter');
+        if(!sec)return;
+        var bar=document.querySelector('.topbar');
+        var bh=(bar&&!document.documentElement.classList.contains('present'))
+                 ? bar.getBoundingClientRect().height : 0;
+        var se=document.scrollingElement||document.documentElement;
+        var prev=document.documentElement.style.scrollBehavior;
+        document.documentElement.style.scrollBehavior='auto';
+        se.scrollTop=Math.round(sec.getBoundingClientRect().top+se.scrollTop-bh);
+        document.documentElement.style.scrollBehavior=prev;
+      }
+      window.addEventListener('keydown',function(e){
+        if(PUBLIC_MODE)return;                       // never a debug surface for a client
+        var tn=e.target&&e.target.tagName;
+        if(tn==='INPUT'||tn==='SELECT'||tn==='TEXTAREA')return;
+        if(e.shiftKey&&(e.key==='L'||e.key==='l')){e.preventDefault();lvToggle();}
+      });
       window.__lvrWheel=function(dy){
         if(REDUCE||!dy)return false;
         var lvNow=Date.now(), fresh=(lvNow-lvLast)>LV_GAP;
@@ -6978,6 +7148,21 @@ html.present.chrome-off .presentbar,html.present.chrome-off #pv-btn{
       document.body.appendChild(t);setTimeout(function(){t.remove();},6000);
     }
     if(!PUBLIC_MODE)pvBtn.style.display='inline-flex';
+    /* ⚠️ STRIP WHAT ADVERTISES THE FEATURE, NOT ONLY THE FEATURE.
+       Operator, 2026-08-03, on the LIVE deck: "bakit may p notes pa sa
+       presentation ng live, dapat wala na yun." He was right and my own
+       verification had missed it: I checked what P DOES (openPresenter() returns
+       early, pv-btn computes to display:none, every data-speaker-notes is empty)
+       and never checked what the deck SAYS about P. The present bar is static
+       markup and was never gated, so a client entering present mode read
+       "← → navigate · P notes · H hide · Esc exit" and pressing P did nothing.
+       Exactly the 07-30 tuning-panel failure repeated one layer up: --public
+       stripped the surface and left the sign pointing at it.
+       H and Esc stay — both still work in the public build. */
+    if(PUBLIC_MODE){
+      var _pn=document.getElementById('pb-hint-notes');
+      if(_pn)_pn.remove();
+    }
     paintBar();
   });
 })();
