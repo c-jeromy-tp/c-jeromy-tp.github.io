@@ -4898,14 +4898,14 @@ html.present.chrome-off .presentbar,html.present.chrome-off #pv-btn{
     var cmod=document.createElement('div');
     cmod.className='cmodal';cmod.id='calcModal';cmod.setAttribute('aria-hidden','true');
     cmod.innerHTML='<div class="cmwrap" role="dialog" aria-modal="true" aria-label="Projection calculator">'+
-      '<div class="cmhead"><h3>Projected savings — honestly</h3>'+
+      '<div class="cmhead"><h3>Projected savings</h3>'+
       '<button type="button" class="x" id="calcClose" aria-label="Close calculator">&#215;</button></div>'+
       '<div class="cmbody">'+calcInner+'</div></div>';
     document.body.appendChild(cmod);
 
-    addChapter('calc','Projected savings — honestly',
+    addChapter('calc','Projected savings',
       'Lead with PROJECTED, and say the contingency OUT LOUD: these are what the levers CAN yield if their team acts — metering only supplies the data. Never let the room hear "install and save." The calculator opens OVER the deck (button or C) so the detailed panel never breaks the slide — Simple for the room, Detailed to localize live: peak kW, PF, labour, and (only if they ask) costs for a break-even view. Cost fields ship EMPTY on purpose: no pricing lives in this file.',
-      '<div class="seclabel"><span class="n">'+SN()+'</span><h2>Projected savings — honestly</h2><span class="hint">open it live; edit their real numbers</span></div>'+
+      '<div class="seclabel"><span class="n">'+SN()+'</span><h2>Projected savings</h2><span class="hint">open it live; edit their real numbers</span></div>'+
       rv('<p class="lead">These are <b>projections, not measurements</b> — your building has not been metered yet. Every line shows its basis, and nothing here is a quote.</p>')+
       /* The contingency line. Metering is monitoring; the savings belong to the
          actions the client's team takes. Overclaiming here is what burns the
@@ -5868,10 +5868,17 @@ html.present.chrome-off .presentbar,html.present.chrome-off #pv-btn{
       'Email me</a>':'')+
     ((!PRES.mobile&&!PRES.email)?'<span class="btn ghost">'+esc(DATA.contact_line||'Talk to the Tensei team')+'</span>':'')+
     '</div></div>',80)+
-    (DATA._qr_svg?rv('<div class="qrbox"><div class="qrframe">'+DATA._qr_svg+'</div>'+
-      '<div class="qrtx"><span class="qk">Scan to open &amp; share</span>'+
-      '<b>Open this deck on your phone</b>'+
-      '<span class="qu">'+esc(DATA.public_url||'')+'</span></div></div>',110):'')+
+    /* ⚠️ THE DECK QR USED TO SIT HERE TOO, AND IT WAS A DUPLICATE.
+       Operator, 2026-08-03: "sa taas ng keep this going may qr padin na naiwan,
+       meron na tayo nito sa pinakababa sa keep this going." The contact slide
+       that follows carries the same deck QR (`.bqp`, "Scan to open the deck")
+       next to the vCard one, so a reader met the identical code twice within a
+       screen of scrolling -- which reads as a mistake, and spends the CTA
+       slide's height on something already covered.
+       Removed here rather than there: the contact slide is where the QRs are
+       the POINT (the card, the deck, and the vCard as one gesture), while this
+       slide's job is the ask. If a deck QR is ever wanted back on the CTA, take
+       it from the contact slide's markup, do not re-add a second copy. */
     '<style>.qrbox{display:flex;align-items:center;gap:18px;margin:16px 0 4px;padding:16px 18px;background:var(--surface);border:1px solid var(--border);border-radius:var(--r-card)}'+
       '.qrbox .qrframe{background:#fff;border:1px solid var(--border);border-radius:6px;padding:7px;line-height:0;flex:0 0 auto}'+
       '.qrbox .qrsvg{width:106px;height:106px;display:block}'+
@@ -5950,7 +5957,7 @@ html.present.chrome-off .presentbar,html.present.chrome-off #pv-btn{
            than on the slide. Operator, 2026-07-31: "align mo sa center ng business
            card". Centred on the section it sat under the card's right shoulder,
            because the QR column drags the section's midpoint right. */
-        '<div class="bhint" aria-hidden="true">Keep scrolling</div>'+
+        '<div class="cardcue" aria-hidden="true">Keep scrolling</div>'+
       '</div>')+
     '<style>'+
       /* ---- THE KEEP-SCROLLING CUE -------------------------------------------
@@ -5984,7 +5991,22 @@ html.present.chrome-off .presentbar,html.present.chrome-off #pv-btn{
          bottom edge. --cardoff and --cardh are the card's measured offset and
          height, published by the same JS that sizes the stage, so this hangs 16px
          under the card itself at any viewport. */
-      '.bhint{position:absolute;left:0;width:var(--cardw,690px);'+
+      /* ⚠️ RENAMED .bhint -> .cardcue (2026-08-03). `.bhint` was ALREADY the
+         calculator's break-even hint (`.bev .bhint`, a plain static line), and
+         this rule is unscoped, so it captured that element too. Inside the
+         calculator there is no --cardw/--cardh/--cardoff, so it fell back to
+         690px wide at top:0+400+16=416px and rendered UPPERCASE at z-index 4 --
+         landing on top of the "Staff hours freed per day" input and running
+         across into the results column. Operator: "yung label or description sa
+         loob ng input lumabas na sa frame, na-overlap na." MEASURED before the
+         fix: the element sat at t:326 l:163 w:690 while its own parent .bev was
+         at t:757 l:527 -- it was never inside its container at all.
+         SECOND time a bare word was reused as a class here. The first was
+         `.lead`, renamed to `.is-lead` on 07-29, with the lesson already
+         written down: before reusing a bare word as a class, check it is not
+         already taken. Scoping this to #card would have hidden the symptom;
+         renaming ends the collision. */
+      '.cardcue{position:absolute;left:0;width:var(--cardw,690px);'+
         'top:calc(var(--cardoff,0px) + var(--cardh,400px) + 16px);'+
         'z-index:4;text-align:center;'+
         'font:700 11.5px/1 Inter;letter-spacing:.15em;text-transform:uppercase;'+
@@ -6002,9 +6024,9 @@ html.present.chrome-off .presentbar,html.present.chrome-off #pv-btn{
          bringing the cue back mid-entrance. Two independent reasons to be gone,
          so two independent switches — whichever fires first wins and neither can
          undo the other. */
-      '#card.c-landed .bhint{opacity:0}'+
-      'html.present .bhint{display:none}'+
-      '@media print{.bhint{display:none}}'+
+      '#card.c-landed .cardcue{opacity:0}'+
+      'html.present .cardcue{display:none}'+
+      '@media print{.cardcue{display:none}}'+
       /* Card left, QRs stacked on the right (operator, 2026-07-30). Wraps to a
          column on narrow screens so the card still leads. */
       /* ⚠️ THE CARD'S LEFT EDGE ALIGNS WITH THE TITLE'S LEFT EDGE. That is the whole
@@ -6535,7 +6557,7 @@ html.present.chrome-off .presentbar,html.present.chrome-off #pv-btn{
          zoom and the click-flip are transitions on the same subtree, and a paused
          transition stays paused for good: sweeping them up here killed both. */
       var mine=document.getAnimations({subtree:true}).filter(function(a){
-        /* ⚠️ NOT THE CUE'S OWN TICK. .bhint's sxhNudge lives inside #card, so this
+        /* ⚠️ NOT THE CUE'S OWN TICK. .cardcue's sxhNudge lives inside #card, so this
            sweep caught it and cFloat(false) paused it — MEASURED 2026-07-31,
            sxhNudge sitting at playState 'paused', currentTime 0, i.e. the cue's
            nudge was dead during exactly the scrub it exists to accompany. */
@@ -6571,7 +6593,7 @@ html.present.chrome-off .presentbar,html.present.chrome-off #pv-btn{
        nothing is scrubbing and the picture has arrived by itself. */
     function cWatchLanding(){
       var sec=document.querySelector('#card'); if(!sec)return;
-      var hint=sec.querySelector('.bhint'); if(!hint)return;
+      var hint=sec.querySelector('.cardcue'); if(!hint)return;
       (function poll(){
         /* Ask the ANIMATIONS whether the card has arrived — that is true on BOTH
            paths, the wall-clock play and a scrub dragged all the way to the end.
@@ -7318,6 +7340,25 @@ html.present.chrome-off .presentbar,html.present.chrome-off #pv-btn{
     // client scrolling alone lands between 100vh slides (no CSS snap here by design).
     var wheelLock=false;
     window.addEventListener('wheel',function(e){
+      /* ⚠️ AN OPEN MODAL OWNS THE PAGE. Operator, 2026-08-03: "habang nasa roi
+         calculator ako nakakapag scroll ako sa background ng slide which is mali,
+         dapat di ako makapag scroll kahit itapat ko sa background" -- same for
+         Sources & basis. All three overlays (calculator, sources, rank-my-zone)
+         are one class, `.cmodal.on`, and none of them stopped the deck reading
+         the wheel underneath, so a reader doing arithmetic in the calculator was
+         quietly driving the lever morph behind it and came back to a different
+         slide.
+         This guard sits at the TOP of the single central dispatcher, ahead of
+         boundaryWall() and all four capture gates, so one check covers every
+         gate the deck has and any overlay added later.
+         The panel itself must still scroll: an event over `.cmwrap` is handed
+         back to the browser untouched and only kept away from the deck. Anywhere
+         else -- the dimmed backdrop he was pointing at -- is preventDefault'd, so
+         the page behind cannot move either. */
+      if(document.querySelector('.cmodal.on')){
+        if(!(e.target && e.target.closest && e.target.closest('.cmwrap'))) e.preventDefault();
+        return;
+      }
       /* THE WALL GOES FIRST, ahead of all four capture handlers, which is what
          makes one function cover all four sections. An event spent landing on a
          seat is spent: the NEXT event engages that section's gate, seats it (now
