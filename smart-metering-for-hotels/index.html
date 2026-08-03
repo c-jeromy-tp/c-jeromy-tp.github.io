@@ -3749,7 +3749,16 @@ html.present.chrome-off .presentbar,html.present.chrome-off #pv-btn{
          the scale must never overshoot 1, or the card is upscaled past its
          layout size and the type turns to stretched pixels. */
       var LV={stiff:40,damp:15,sstiff:40,sdamp:20,      // the source's own spring values
-              zstiff:140,zdamp:26,                      // scale only — must track, must not overshoot
+              /* 140 -> 300 (Jeromy, 2026-08-03, dialled live on the Shift+L panel).
+                 He named the complaint precisely: "yung pagka start ng lever one
+                 parang hirap kaseng mag scroll ... dapat nag kakameron sya ng
+                 moment mag zoom" -- the payoff had to stay, the wait before it
+                 did not. This is the half of that wait which is the card
+                 physically growing. Checked for the thing this line warns about:
+                 peak scale measured 0.984 at 300, still under 1, so the type is
+                 rasterised at its true size and not upscaled. Re-measure the peak
+                 scale if this is raised further. */
+              zstiff:300,zdamp:26,                      // scale only — must track, must not overshoot
               /* tilt: cards lie along the circle they sit on. Tried at 0 to make
                  every title upright, and the operator rejected the result on
                  sight — "walang characteristic yan, masyadong pantay". The tilt
@@ -3767,7 +3776,12 @@ html.present.chrome-off .presentbar,html.present.chrome-off #pv-btn{
                  being READ, and text that floats while you read it is worse than
                  no motion at all. */
               hoverX:7,hoverY:9,hoverRot:1.1,hoverSpeed:0.42,
-              turn:1.60,turnMax:70,dwellFrac:0.75,zoomHold:0.75,wheelGain:1.80,
+              /* wheelGain 1.80 -> 1 (Jeromy, 2026-08-03, dialled live). It is the
+                 SCROLL BUDGET: the section costs MAXS()/(120*wheelGain) notches,
+                 so this makes the crossing longer in physical scrolling, not
+                 shorter. He chose it with the shorter dwell below -- less time
+                 frozen, more of the distance under his own hand. */
+              turn:1.60,turnMax:70,dwellFrac:0.75,zoomHold:0.75,wheelGain:1,
               ringScale:0.15,stripScale:0.30,focalScale:1.00,bell:9,
               fill:0.97,morphEnd:600,travelLen:6400,   /* 0.94 -> 0.97: see .chapter#levers */
               /* ⚠️ THE EMPHASIS. Pixels of scroll intent absorbed while a lever
@@ -3793,7 +3807,12 @@ html.present.chrome-off .presentbar,html.present.chrome-off #pv-btn{
                  cannot skip a lever. Both are the numbers to tune if the pace
                  is wrong — they are deliberately in milliseconds so they can be
                  judged by watching, not by arithmetic. */
-              dwellMs:2000, dwellMaxMs:5000,
+              /* 2000 -> 1000 and 5000 -> 1300 (Jeromy, 2026-08-03, dialled live).
+                 The reading beat stays -- it is the "moment mag zoom" he asked to
+                 keep -- it is simply half as long, and the allowance is trimmed
+                 hard behind it. Eight levers now cost 8s of held page instead of
+                 16s. Judged by watching, which is what these units are for. */
+              dwellMs:1000, dwellMaxMs:1300,
               /* ⚠️ AND AN ESCAPE, OR THE EMPHASIS BECOMES A CAGE. A hold that
                  only ends on a clock ignores the reader: 8 levers x 2s is ~16s
                  of frozen page, and MEASURED, 420 notches failed to cross the
@@ -3805,7 +3824,32 @@ html.present.chrome-off .presentbar,html.present.chrome-off #pv-btn{
                  touchpad flicks — far more than an accidental nudge, so it
                  cannot skip a lever by mistake, which is the allowance the
                  operator asked for. */
-              dwellEscape:1800};
+              dwellEscape:1800,
+              /* ⚠️ PER-EVENT CLAMP — THE ONE THING THIS SECTION WAS MISSING.
+                 MEASURED 2026-08-03 from the OPERATOR'S OWN RECORDED RUN (Shift+R),
+                 not from a synthetic probe, because synthetic events never
+                 reproduced it: uniform 100px notches are not how anyone scrolls.
+                 His trace, 8 events:
+                   100px -> 180 travel      (fine)
+                   100px -> 180 travel      (fine)
+                   100px -> 180 travel      (at 540 of lever 1's 875, scale 0.58)
+                   500px -> 900 travel      <-- ONE event, past the WHOLE lever
+                 Peak scale per lever came out [0.58, 1.00, ...]: lever 1 started
+                 growing, reached 58%, and was abandoned while lever 2 landed at
+                 full size. Reported as "dalawang bwelo lang ng full scroll ko ...
+                 nag-skip sya" and it is exactly that.
+                 Cause: `scroll += dy * wheelGain` took the RAW delta. A fast
+                 sweep coalesces into a single large deltaY, so one event bought
+                 900px against a per-lever window of MAXS()/8 = 875px. The hero
+                 and the wall never had this bug because both clamp:
+                 `acc += Math.min(Math.abs(dy), MAX_STEP)` with MAX_STEP 120.
+                 120 is deliberately the SAME number, and it costs a normal
+                 reader nothing: one mouse notch is deltaY 100, already under the
+                 cap, and a touchpad sends 8-16px deltas. Only the sweep is
+                 capped — which is the only input that was broken.
+                 A lever now costs at least ceil(875/(120*wheelGain)) = 5 events,
+                 so no gesture can leapfrog one. */
+              maxStep:120};
       /* ⚠️ wheelGain 0.55 -> 1.80 (2026-07-29), and it is the SCROLL BUDGET, not
          a feel knob. The section costs MAXS()/(120*wheelGain) wheel notches to
          cross: at 0.55 that was 7000/66 = 106 notches, about 13 per lever, and
@@ -4214,7 +4258,67 @@ html.present.chrome-off .presentbar,html.present.chrome-off #pv-btn{
       function start(){ if(running||REDUCE)return; running=true; last=performance.now();
         runIntro();                       // first entry plays the assemble
         requestAnimationFrame(loop); }
-      function stop(){ running=false; }
+      function stop(){
+        running=false;
+        /* ⚠️ RE-ARM THE TRAVEL HERE, NOT IN THE WHEEL HANDLER.
+           Operator, 2026-08-03: "may lever skip padin ... sa pangalawang beses.
+           sa una nagana. pag scroll up ko ulit tapos ulitin ko, wala na."
+           First visit plays, second visit the lever is already behind you.
+
+           Cause: leaving the section reset the two gates and left `scroll` — the
+           morph's own travel — wherever it was abandoned, so a second visit
+           starts with the morph already spent. The hero carries the identical
+           fix and spelled the reason out at `RE-ARM THE PICTURE, NOT JUST THE
+           GATES`: "the gates reset here but `st` did not, so a slide whose
+           reveal was already spent stayed spent." Same defect, one section over.
+
+           ⚠️ AND WHY IT LIVES IN stop() — MEASURED, after the first attempt failed.
+           The obvious place is the `if(!owns())` branch in __lvrWheel, and that
+           branch CANNOT FIRE in the scenario it is meant to fix: once the reader
+           has scrolled back up, the HERO claims every wheel event as an earlier
+           consumer, so __lvrWheel is never called and the levers never learn they
+           were left. Verified with the Shift+R recorder — the first event after
+           returning still read `from:720`, i.e. exactly where it was abandoned.
+           The IntersectionObserver's stop() is the one signal that does not
+           depend on who owns the wheel.
+
+           Park at the end the reader will ARRIVE FROM, as the hero does: 0 if the
+           section is still below them, fully travelled if it is above. The dwell
+           is re-armed too, or the returning reader inherits a hold already half
+           spent on the previous visit. */
+        gateDown=false;gateUp=false;engaged=false;
+        var _rr=root.getBoundingClientRect();
+        var _want=(_rr.top>0)?0:MAXS();
+        if(scroll!==_want){scroll=_want;dwellLever=-1;dwellAt=0;}
+        /* ⚠️ THE ASSEMBLE WAS A ONE-SHOT AND THE READER COULD NEVER GET IT BACK.
+           Operator, 2026-08-03: "hindi pag nag rereverse ako ng scrolling pataas
+           hindi na sya naabot dun sa pinaka unang animation bago yung eight
+           levers", and then precisely: "yung nakahalera na cards ... bago sa
+           singsing".
+           He is describing the `line` phase. runIntro() plays scatter -> line ->
+           ring on a CLOCK (450ms / 2300ms) and closes with introArmed=false,
+           which nothing ever set back to true. So the row exists for about two
+           seconds in the whole life of the page. It is not a position on the
+           travel -- rewinding the scroll can only ever reach `ring` at travel 0 --
+           so no amount of scrolling back could reach it. He was not failing to
+           scroll far enough; the state was gone.
+           Re-arm it here, on the same signal that re-arms the travel, which is
+           also what the hero does: "Both re-arm only when the section has
+           genuinely left view, so coming back to it later gives you the
+           animation again."
+           ⚠️ ONLY WHEN THE READER WILL ARRIVE FROM ABOVE. runIntro() forces
+           scroll=0, so replaying it on an upward return would throw away the
+           MAXS() park set two lines up and drop a reader who is scrolling UP into
+           the opening animation -- the opposite of where they were going. Coming
+           back down, the assemble is the right thing to see; coming back up, the
+           last lever is.
+           Pending timers are cleared either way: a stale 2300ms timer landing
+           after a re-entry would flip the phase to `ring` in the middle of a
+           replay. */
+        for(var _it=0;_it<introTimers.length;_it++)clearTimeout(introTimers[_it]);
+        introTimers=[];
+        if(_want===0){ introArmed=true; introPhase='ring'; }
+      }
       if(!REDUCE){
         var io=new IntersectionObserver(function(en){
           en.forEach(function(e){ e.isIntersecting?start():stop(); });
@@ -4273,9 +4377,33 @@ html.present.chrome-off .presentbar,html.present.chrome-off #pv-btn{
         var knobs=[['dwellMs','hold per lever',500,4000,50],
                    ['dwellMaxMs','max hold while it lands',1000,8000,100],
                    ['wheelGain','scroll budget',0.6,4,0.1],
-                   ['tilt','card lean',0,1,0.05]];
+                   ['tilt','card lean',0,1,0.05],
+                   ['maxStep','max per scroll',60,600,20],
+                   /* THE START. Operator, 2026-08-03: "yung pagka start ng lever
+                      one parang hirap kaseng mag scroll ng sunod sunod ... feel
+                      ko maiinip yung mag scroll nito", with the payoff named
+                      explicitly: "dapat nag kakameron sya ng moment mag zoom".
+                      So the HOLD is not the problem and must not be traded away
+                      -- dwellMs stays. What costs him is everything BEFORE the
+                      payoff. MEASURED at 100px notches, seat to full size:
+                        5 scrolls   circle -> stack morph      (morphEnd)
+                        8 scrolls   the card physically growing (zstiff)
+                       13 scrolls   before lever 1 is readable  = 1.8s
+                      One knob per half, so he can feel which one he is buying.
+                      ⚠️ zstiff is the SCALE spring and its own note warns it
+                      "must track, must not overshoot" -- a card scaled past 1 is
+                      upscaled beyond its layout size and the type turns to
+                      stretched pixels (a defect already paid for once). Raise it
+                      to snap, but check the type at the apex, not just the pace. */
+                   ['morphEnd','intro before lever 1',200,1200,50],
+                   ['zstiff','how fast a lever grows',60,400,10]];
+        /* Show the FILE's own timestamp. On 2026-08-03 a fix was reported as
+           not working because the tab held an older copy, and there was no way
+           to tell by looking. document.lastModified needs no build-step support
+           and cannot drift from the file actually loaded. */
         var html='<b style="font-size:12.5px">Lever tuning</b>'+
-          '<div style="opacity:.6;margin:2px 0 10px">Shift+L to close</div>';
+          '<div style="opacity:.6;margin:2px 0 10px">Shift+L to close · build '+
+          document.lastModified+'</div>';
         knobs.forEach(function(k){
           html+='<label style="display:block;margin:8px 0 2px">'+k[1]+
                 ' <b id="lvl-'+k[0]+'">'+LV[k[0]]+'</b></label>'+
@@ -4344,12 +4472,210 @@ html.present.chrome-off .presentbar,html.present.chrome-off #pv-btn{
         if(tn==='INPUT'||tn==='SELECT'||tn==='TEXTAREA')return;
         if(e.shiftKey&&(e.key==='L'||e.key==='l')){e.preventDefault();lvToggle();}
       });
+
+      /* ---- SKIP RECORDER (Shift+R) — TEMPORARY, INTERNAL ONLY ---------------
+         WHY THIS EXISTS. Operator, 2026-08-03: "dalawang bwelo lang ng full
+         scroll ko ... nag-skip sya, natural nangyayari saken yun kase ganun din
+         mga users mag scroll." He reproduces the skip by hand every time. I
+         could not reproduce it with dispatched WheelEvents at 100px — and that
+         is the point: my synthetic input is uniform and small, a real sweep is
+         neither. The harness file already says this in its own words (fire()
+         "emulates a LAG-FREE device ... would report a false PASS for a mouse"),
+         and computer/scroll injects a COMPOSITOR scroll that bypasses
+         preventDefault, so it cannot drive a gate either. There is no way to
+         imitate his hand. So stop imitating it and RECORD it.
+
+         WHAT IT CAPTURES. Every wheel event the lever gate actually sees, with
+         the real deltaY, the gap since the previous event, and the internal
+         travel before/after — plus a per-frame sample of every card's scale.
+         That last part is what makes a SKIP visible rather than inferred: a
+         skipped lever is one that visibly STARTED to grow and was abandoned
+         while a LATER lever went on to full size.
+
+         THE HYPOTHESIS IT IS MEANT TO TEST (do not let it become the finding):
+         the hero and the wall clamp one event to 120px
+         (`acc += Math.min(Math.abs(dy), MAX_STEP)`); this section does not —
+         `scroll += dy * LV.wheelGain` takes the raw delta and multiplies it.
+         A 400px sweep therefore buys 720px of travel in ONE event against a
+         per-lever window of roughly MAXS()/8. `maxDy` and `biggestJump` in the
+         verdict are the numbers that confirm or kill that. */
+      var REC=null, recWrapped=false, recRAF=0, recBadge=null;
+
+      function recPaintBadge(text,ok){
+        if(!recBadge){
+          recBadge=document.createElement('div');
+          /* pointer-events:none — a badge that can swallow a click during a
+             scroll test would corrupt the very thing being measured. */
+          recBadge.setAttribute('style','position:fixed;left:50%;top:10px;transform:translateX(-50%);'+
+            'z-index:10000;background:#0A192F;color:#fff;font:12px/1.45 Inter,sans-serif;'+
+            'padding:8px 14px;border-radius:8px;box-shadow:0 10px 30px rgba(0,0,0,.45);'+
+            'pointer-events:none;max-width:82vw;text-align:center');
+          document.body.appendChild(recBadge);
+        }
+        recBadge.style.background = ok===false ? '#7A1F1F' : (ok===true ? '#14432A' : '#0A192F');
+        recBadge.innerHTML=text;
+      }
+
+      function recScales(){
+        var els=document.querySelectorAll('#lvmorph .lvcard'), out=[];
+        for(var i=0;i<els.length;i++){
+          var m=(els[i].style.transform||'').match(/scale\(([\d.]+)\)/);
+          out.push(m?+m[1]:0);
+        }
+        return out;
+      }
+
+      function recStart(){
+        REC={t0:performance.now(), events:[], peak:[], order:[], last:0,
+             passes:[], pass:1, moved:false};
+        REC.peak=recScales().map(function(){return 0;});
+        window.__RECON=true;          // the gate publishes its decision only while armed
+        if(!recWrapped){
+          recWrapped=true;
+          var orig=window.__lvrWheel;
+          window.__lvrWheel=function(dy){
+            var before=scroll;
+            var r=orig(dy);
+            if(REC){
+              var now=performance.now();
+              var _g=window.__LVDBG||{};
+              REC.events.push({t:Math.round(now-REC.t0), dy:Math.round(dy),
+                               gap:REC.last?Math.round(now-REC.last):0,
+                               from:Math.round(before), to:Math.round(scroll),
+                               jump:Math.round(scroll-before),
+                               pass:REC.pass,
+                               dwelling:_g.dwelling, zoom:_g.zoom,
+                               focus:_g.focus, held:_g.dwellLever});
+              REC.last=now;
+            }
+            return r;
+          };
+        }
+        (function tick(){
+          if(!REC)return;
+          /* ⚠️ A PASS, NOT A RECORDING. MEASURED 2026-08-03: this tracked one peak
+             per lever across the WHOLE run, so a lever that landed on the first
+             visit hid the fact that it was skipped on the second — the badge
+             said "no lever skipped" for a run whose own trace shows the travel
+             going 0 -> 1584 without a single hold. The operator saw the skip and
+             the instrument denied it. A pass ends when the travel comes back to
+             the start, which is exactly when a reader has scrolled back up. */
+          var _tr=window.__LVTRAVEL||0;
+          if(_tr>400)REC.moved=true;
+          if(_tr<50&&REC.moved){
+            REC.passes.push(REC.peak.slice());
+            REC.peak=REC.peak.map(function(){return 0;});
+            REC.moved=false; REC.pass++;
+          }
+          var sc=recScales(), bi=0;
+          for(var i=0;i<sc.length;i++){
+            if(sc[i]>REC.peak[i])REC.peak[i]=sc[i];
+            if(sc[i]>sc[bi])bi=i;
+          }
+          if(REC.order[REC.order.length-1]!==bi+1)REC.order.push(bi+1);
+          recPaintBadge('\u25cf REC \u2014 '+REC.events.length+' wheel events \u00b7 scroll now, Shift+R to stop');
+          recRAF=requestAnimationFrame(tick);
+        })();
+      }
+
+      function recStop(){
+        if(!REC)return;
+        cancelAnimationFrame(recRAF);
+        REC.passes.push(REC.peak.slice());          // the pass in progress counts too
+        var allPasses=REC.passes.map(function(p){return p.map(function(v){return +v.toFixed(2);});});
+        /* Judge EVERY pass. One clean pass does not clear a run. */
+        var perPass=allPasses.map(function(p){
+          var last=-1, k;
+          for(k=0;k<p.length;k++) if(p[k]>0.90) last=k;
+          var sk=[];
+          for(k=0;k<p.length;k++) if(p[k]>0.30 && p[k]<=0.90 && k<last) sk.push(k+1);
+          return {peak:p, skipped:sk};
+        });
+        var peak=allPasses[allPasses.length-1].map(function(v){return +v.toFixed(2);});
+        /* SHOWN vs SKIPPED. "shown" is a lever that actually arrived (>0.90).
+           "skipped" is the operator's complaint stated as a measurement: it grew
+           enough to be on its way (>0.30) and never landed, while a LATER lever
+           did land. A lever that simply has not been reached yet fails that
+           second half, so scrolling only partway cannot fake a skip. */
+        var lastShown=-1, i;
+        for(i=0;i<peak.length;i++) if(peak[i]>0.90) lastShown=i;
+        var skipped=[];
+        for(i=0;i<peak.length;i++) if(peak[i]>0.30 && peak[i]<=0.90 && i<lastShown) skipped.push(i+1);
+        var maxDy=0, biggestJump=0;
+        REC.events.forEach(function(e){
+          if(Math.abs(e.dy)>Math.abs(maxDy))maxDy=e.dy;
+          if(Math.abs(e.jump)>Math.abs(biggestJump))biggestJump=e.jump;
+        });
+        var perLever=0; try{ perLever=Math.round(MAXS()/peak.length); }catch(e){}
+        /* The union across passes. One clean pass never clears a run -- that is
+           precisely the mistake this instrument made on 2026-08-03: it kept a
+           single peak per lever for the WHOLE recording, so a lever that landed
+           on the first visit hid its own skip on the second, and the badge told
+           the operator "no lever skipped" about a run whose trace shows the
+           travel going 0 -> 1584 with no hold at all. He saw it; the instrument
+           denied it. Trust the eyes, fix the instrument. */
+        var anySkipped=[];
+        perPass.forEach(function(p){ p.skipped.forEach(function(n){
+          if(anySkipped.indexOf(n)<0)anySkipped.push(n); }); });
+        anySkipped.sort(function(a,b){return a-b;});
+        skipped=anySkipped;
+        var out={events:REC.events.length, passes:perPass, peakScalePerLever:peak,
+                 focusOrder:REC.order,
+                 skippedLevers:skipped, biggestSingleDelta:maxDy,
+                 biggestSingleJump:biggestJump, travelPerLever:perLever,
+                 wheelGain:LV.wheelGain, trace:REC.events};
+        window.__RECDUMP=out;
+        try{console.log('[skip-rec]',JSON.stringify(out));}catch(e){}
+        recPaintBadge(
+          (skipped.length? '\u26a0 SKIPPED lever '+skipped.join(', ') : '\u2713 no lever skipped')+
+          ' \u00b7 '+out.events+' events \u00b7 biggest single scroll <b>'+maxDy+'px</b>'+
+          ' \u2192 jumped <b>'+biggestJump+'px</b> of travel (one lever \u2248 '+perLever+'px)'+
+          '<br>'+perPass.map(function(p,i){
+             return 'pass '+(i+1)+': '+(p.skipped.length?'SKIPPED '+p.skipped.join(','):'clean');
+           }).join('  |  ')+
+          '<br><span style="opacity:.7">Shift+R to record again</span>',
+          skipped.length? false : true);
+        window.__RECON=false;
+        REC=null;
+      }
+
+      window.addEventListener('keydown',function(e){
+        if(PUBLIC_MODE)return;                      // never a debug surface for a client
+        var tn=e.target&&e.target.tagName;
+        if(tn==='INPUT'||tn==='SELECT'||tn==='TEXTAREA')return;
+        if(e.shiftKey&&(e.key==='R'||e.key==='r')){
+          e.preventDefault();
+          if(REC)recStop(); else recStart();
+        }
+      });
       window.__lvrWheel=function(dy){
         if(REDUCE||!dy)return false;
         var lvNow=Date.now(), fresh=(lvNow-lvLast)>LV_GAP;
         lvLast=lvNow;
         var d=dy>0?1:-1;
-        if(!owns()){gateDown=false;gateUp=false;engaged=false;return false;} // re-arm
+        if(!owns()){
+          gateDown=false;gateUp=false;engaged=false;
+          /* ⚠️ RE-ARM THE TRAVEL, NOT JUST THE GATES — THE HERO ALREADY LEARNED THIS.
+             Operator, 2026-08-03: "may lever skip padin ... sa pangalawang beses,
+             sa una nagana. pag scroll up ko ulit tapos ulitin ko, wala na."
+             First visit fine, second visit the lever never plays.
+             This line reset the two gates and left `scroll` — the morph's own
+             travel — wherever the reader abandoned it. Come back and the morph
+             is already spent, so lever 1 is behind you before you have scrolled
+             at all. The hero carries the identical fix with the reason spelled
+             out at `RE-ARM THE PICTURE, NOT JUST THE GATES`: "the gates reset
+             here but `st` did not, so a slide whose reveal was already spent
+             stayed spent." Same defect, one section over, never ported.
+             Park at the end the reader will ARRIVE FROM, exactly as the hero
+             does: 0 if the section is still below them, fully travelled if it is
+             above — so entering always morphs the right way. The dwell is
+             re-armed with it, or the returning reader inherits a hold that was
+             already half spent on the previous visit. */
+          var _rr=root.getBoundingClientRect();
+          var _want=(_rr.top>0)?0:MAXS();
+          if(scroll!==_want){scroll=_want;dwellLever=-1;dwellAt=0;}
+          return false;
+        }
         if(d>0&&gateDown)return false;
         if(d<0&&gateUp)return false;
         /* ENGAGE-AND-HOLD, same contract as the hero and the wall. Ownership
@@ -4359,7 +4685,28 @@ html.present.chrome-off .presentbar,html.present.chrome-off #pv-btn{
            morph is spent in the direction of travel — a real dead end, not a
            pin fighting the page — then releases so nobody is trapped. */
         if(!engaged&&!owns())return false;
-        if(pinned>=0){engaged=true;return true;}   // a pinned card owns the view
+        if(pinned>=0){
+          /* ⚠️ A PIN MUST NOT BE A DEAD END. This read
+             `if(pinned>=0){engaged=true;return true;}` and swallowed every wheel
+             event in BOTH directions for as long as a card stayed pinned.
+             MEASURED 2026-08-03 on the operator's own stuck tab: travel frozen at
+             2736, eight events down and up, page did not move once, and the gate
+             returned before even reaching schedule() so nothing on screen changed
+             either. Reported as "may bug ayaw mascroll ngayon ewan ko kung bakit"
+             -- by the person who owns the deck. A client will not know either.
+             Clicking a lever card pins it, which is a real feature (hold this one
+             while I read it), but the only ways out were Escape, clicking the
+             same card again, or clicking the background: none discoverable, and
+             none of them the thing a stuck reader actually tries, which is to
+             scroll harder.
+             So scrolling now dismisses the pin. A reader who scrolls has said
+             plainly that they are done reading this card. The pin still does its
+             whole job -- nobody scrolls while reading -- it simply can no longer
+             hold the page hostage. This event is consumed as the dismissal so the
+             page does not lurch on the same notch that unpins; the next one
+             behaves normally. */
+          pinned=-1; engaged=true; return true;
+        }
         var max=MAXS();
         if((dy>0&&scroll>=max)||(dy<0&&scroll<=0)){
           /* Absorb the rest of the gesture that spent the morph — see the
@@ -4410,6 +4757,18 @@ html.present.chrome-off .presentbar,html.present.chrome-off #pv-btn{
            actually judge — the operator's point, and the right one. */
         var _t=Math.min(Math.max((scroll-LV.morphEnd)/LV.travelLen,0),1);
         var _sc=schedule(_t);
+        /* TUNING/DEBUG ONLY, and only while Shift+R is armed. The hold below is
+           conditional on `_sc.zoom>0.985`, i.e. the lever must ALREADY be at
+           full size before the gate will hold it. Whether that condition is what
+           lets a second pass run straight through is a question for a
+           measurement, not for reasoning -- so publish the inputs and let the
+           operator's own run answer it. */
+        if(window.__RECON){
+          window.__LVTRAVEL=scroll;
+          window.__LVDBG={t:+_t.toFixed(4), focus:+_sc.focus.toFixed(2),
+                          dwelling:!!_sc.dwelling, zoom:+_sc.zoom.toFixed(3),
+                          dwellLever:dwellLever, err:+lvErr.toFixed(2)};
+        }
         if(_sc.dwelling&&_sc.zoom>0.985){
           var _k=Math.round(_sc.focus), _now=Date.now();
           if(_k!==dwellLever){dwellLever=_k;dwellAt=_now;}
@@ -4424,8 +4783,38 @@ html.present.chrome-off .presentbar,html.present.chrome-off #pv-btn{
              whether or not the reader pushes, so this can never trap. */
           if(_held<LV.dwellMs)return true;                        // reading time
           if(lvErr>1.2&&_held<LV.dwellMaxMs)return true;           // picture still landing
-        } else if(!_sc.dwelling){ dwellLever=-1; }   // between levers -> re-arm
-        scroll=Math.min(Math.max(scroll+dy*LV.wheelGain,0),max);
+        } else {
+          /* ⚠️ RE-ARM WHENEVER THE LEVER IS NOT BEING HELD - NOT ONLY BETWEEN LEVERS.
+             This read `else if(!_sc.dwelling)`, so the reading timer re-armed
+             only when the travel sat BETWEEN levers. The branch above holds on
+             `dwelling && zoom>0.985`, which leaves a THIRD state the old
+             condition ignored: inside a lever's zone with the zoom not yet up.
+
+             MEASURED 2026-08-03 from the operator's own recorded run (Shift+R),
+             on his SECOND visit to the levers:
+               t 8158  zoom:1 focus:0   792 -> 972     <- should have held
+               t 8428  zoom:1 focus:0   972 -> 1152    <- still let through
+             Peak scale came out [0.69, 1.00, ...]: lever 1 never landed and
+             lever 2 took its place. "may lever skip padin ... sa pangalawang
+             beses. sa una nagana."
+
+             CAUSE. Pass 1 had already held on lever 1, leaving dwellLever = 0.
+             Coming back, `_k` was 0 again, so `_k!==dwellLever` was false and
+             dwellAt was never reset - `_held` read about 6.6s, far past
+             dwellMs, and the gate fell straight through. The reading beat had
+             been spent on a visit the reader already left.
+
+             The author's intent is in the old comment ("between levers ->
+             re-arm"); the condition was simply written narrower than the branch
+             it mirrors. Now: not held for ANY reason -> the beat re-arms.
+             Pass 1 is unchanged - the zoom is 0 on the approach there too, so
+             the timer starts the moment the zoom lands, exactly as before. */
+          dwellLever=-1;
+        }
+        /* Clamp the MAGNITUDE, keep the SIGN — a capped reverse scroll must still
+           go backwards. See LV.maxStep for the measurement that forced this. */
+        var _dy=Math.min(Math.abs(dy),LV.maxStep)*(dy<0?-1:1);
+        scroll=Math.min(Math.max(scroll+_dy*LV.wheelGain,0),max);
         return true;
       };
       /* keys: ONE LEVER PER PRESS. Eight presses through the section, the same
